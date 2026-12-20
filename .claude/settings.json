@@ -1,4 +1,13 @@
 {
+  "permissions": {
+    "allow": [
+      "Skill(emu)"
+    ]
+  },
+  "attribution": {
+    "commit": "",
+    "pr": ""
+  },
   "hooks": {
     "Notification": [
       {
@@ -17,6 +26,15 @@
           {
             "type": "command",
             "command": "~/.claude/scripts/hook_sessionstart.sh"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh -c 'rex __internal session-start --agent claude --feature-session-naming=false 2>/dev/null || true'",
+            "timeout": 5
           }
         ]
       }
@@ -47,7 +65,27 @@
     "type": "command",
     "command": "~/.claude/scripts/statusline.sh"
   },
+  "enabledPlugins": {
+    "rust-analyzer-lsp@claude-plugins-official": true
+  },
+  "outputStyle": "ずんだもん",
   "tui": "fullscreen",
+  "claudeMdExcludes": [
+    "**/Downloads/AGENTS.md",
+    "**/Downloads/CLAUDE.md"
+  ],
   "agentPushNotifEnabled": true,
-  "outputStyle": "ずんだもん"
+  "autoMode": {
+    "environment": [
+      "$defaults"
+    ]
+  },
+  "extraKnownMarketplaces": {
+    "android-cli-plugin": {
+      "source": {
+        "source": "github",
+        "repo": "android/android-cli-plugin"
+      }
+    }
+  }
 }
