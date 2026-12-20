@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+
+# claude -p の実行を、レートリミット解除を待機しつづけ完了するまで繰り返すスクリプト
+
+# Required: Claude Code
+if ! type claude &>/dev/null; then
+  echo "claude not installed!"
+  exit 1
+fi
+
+readonly LOG=$(mktemp)
+readonly INPUT=$(mktemp)
+trap 'rm -f "$LOG" "$INPUT"' EXIT
+
+# 標準入力でプロンプトが渡された場合は保存し、毎回同じ内容を渡す (2周目以降に空にならないように)
+[ -t 0 ] || cat >"$INPUT"
+
+log(){
+  echo "[claude-p]$@"
+}
+
+# Extract reset time epoch from log text.
+# - $1: rate limit log text 
+# - OUT: "100, 1793838108" (used, epoch of reset time)
+# 
+# Claude Output:
+# Pattern-01)
+#   Current session: 100% used · resets Nov 4 at 4:39pm (Asia/Tokyo)
+#   Current week (all models): 67% used · resets Nov 5 at 7:59pm (Asia/Tokyo)
+# Pattern-02)
+#   Current session: 100% used · resets Nov 5 at 8:50pm (Asia/Tokyo)
+#   Current week (all models): 100% used · resets Nov 5 at 8pm (Asia/Tokyo)
+extract_resettime() {
+  local log_line="$1"
+  local used_pct="999" 
+  local resettime_epoch=""
+
+  # 1. 使用率(%)の抽出 
+  if [[ "$log_line" =~ ([0-9]+)%\ used ]]; then
+    used_pct="${BASH_REMATCH[1]}"
+  fi 
+
+  # 2. リセット時刻を抽出、epochtimeに変換
+  if [[ "$log_line" =~ resets\ ([A-Za-z]+\ [0-9]+)\ at\ ([0-9:]+[ap]m)\ \(([A-Za-z/]+)\) ]]; then
+    local date_str="${BASH_REMATCH[1]}" # 例: "Nov 4"
+    local time_str="${BASH_REMATCH[2]}" # 例: "4:39pm" "8pm"
+    local tz_str="${BASH_REMATCH[3]}"   # 例: "Asia/Tokyo"
+    local year=$(date +%Y)
+
+    # 1. Linux (GNU date) の場合：TZ を指定してパース
+    resettime_epoch=$(TZ="$tz_str" date -d "$date_str $year $time_str" "+%s" 2>/dev/null)
+    # 2. macOS (BSD date) の場合：TZ を指定しつつ -j -f でパース
+    if [ -z "$resettime_epoch" ]; then
+      resettime_epoch=$(TZ="$tz_str" date -j -f "%b %d %Y %I:%M%p" "$date_str $year $time_str" "+%s" 2>/dev/null)
+    fi
+  fi
+
+  echo "$used_pct ${resettime_epoch:-}"
+}
+
+date_format() {
+  local epoch="$1"
+  s="$(date -d "@$epoch" --iso-8601=minutes 2>/dev/null)"
+  [[ -z $s ]] && s=$(date -r "$epoch" --iso-8601=minutes)
+  echo $s
+}
+
+while true; do
+  log "🐈️"
+  claude -p "$@" <"$INPUT"
+  exitcode=$?
+
+  # On Error
+  if [ $exitcode -ne 0 ]; then
+
+    claude -p "/usage" >"$LOG" 2>/dev/null </dev/null
+    limit_5h="$(cat "$LOG" | grep -i "^Current session" | head -n1)"
+    limit_7d="$(cat "$LOG" | grep -i "^Current week"    | head -n1)"
+
+    now="$(date "+%s")"
+    read -r pct_5h reset_5h <<< "$(extract_resettime "$limit_5h")"
+    read -r pct_7d reset_7d <<< "$(extract_resettime "$limit_7d")"
+
+    # パースエラー時は終了
+    # - 使用率: 数値(0-100)であること. いずれかが100であること.
+    # - リセット時刻: 空でない場合、必ず未来時刻であること.
+    [[ -z $pct_5h || -z $pct_7d ]] && exit 1
+    [[ "$pct_5h" -ne 100 && "$pct_7d" -ne 100 ]] && exit 1
+    [[ -n "$reset_5h" && "$reset_5h" -lt "$now" ]] && exit 1
+    [[ -n "$reset_7d" && "$reset_7d" -lt "$now" ]] && exit 1
+
+    # 5h制限,7d制限の状況
+    is_5h_limited=false
+    is_7d_limited=false
+    [[ "$pct_5h" -ge 100 && -n "$reset_5h" ]] && is_5h_limited=true
+    [[ "$pct_7d" -ge 100 && -n "$reset_7d" ]] && is_7d_limited=true
+    [[ $is_5h_limited == false && $is_7d_limited == false ]] && exit 1
+
+    # 5h制限 & 7d制限 の場合
+    if [[ $is_5h_limited == true && $is_7d_limited == true ]]; then
+      # 5h のほうが 7d より先に解除される場合、7d解除まで待つ
+      if [[ $reset_5h -lt $reset_7d ]]; then 
+        target_epoch="$reset_7d" t=7d
+      # 7d のほうが 5h より先に解除される場合、5h解除まで待つ
+      else
+        target_epoch="$reset_5h" t=5h
+      fi
+    # 5h制限だけの場合
+    elif $is_5h_limited; then
+      target_epoch="$reset_5h" t=5h
+    # 7h制限だけの場合
+    else 
+      target_epoch="$reset_7d" t=7d
+    fi
+
+    # Rate limit: wait for reset time...
+    log "🚧 [Rate Limits] Waiting for $t reset time: $(date_format $target_epoch)" 
+    [[ -z "$target_epoch" ]] && exit 1
+    wait_seconds=$((target_epoch - now + 10))
+    sleep $wait_seconds
+    log "▶️ Resuming..."
+   
+  # Completed!
+  else
+    log "✅️ Finished."
+    break
+  fi
+done
+

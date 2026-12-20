@@ -1,0 +1,14 @@
+[tools]
+flutter = "3.44.0"
+java = "openjdk-25.0.1"
+node = "26.12.1"
+"npm:mobilecli" = "latest"
+pinact = "5.0.0"
+rust = "1.99.0"
+uv = "0.9.27"
+
+[settings]
+
+[settings.ruby]
+compile = false
+

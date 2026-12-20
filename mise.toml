@@ -1,5 +1,5 @@
 [settings]
-dotfiles.root = "~/dev/repo/github.com/kazuhikoh/dotfiles"
+dotfiles.root = "~/dev/repo/github.com/hikosaurus/dotfiles"
 dotfiles.default_mode = "symlink"
 
 [bootstrap.packages]
@@ -27,10 +27,11 @@ dotfiles.default_mode = "symlink"
 "~/.config/nvim" = { mode = "symlink" }
 "~/.config/ghostty" = { mode = "symlink" }
 "~/.config/wezterm" = { mode = "symlink" }
+"~/.config/mise" = { mode = "symlink" }
+"~/.local/bin/*" = { mode = "symlink" }
 "~/.claude/CLAUDE.md" = { mode = "symlink" }
 "~/.claude/settings.json" = { mode = "symlink" }
 "~/.claude/scripts" = { mode = "symlink" }
 "~/.claude/output-styles" = { mode = "symlink" }
 "~/.claude/skills/*" = { mode = "symlink" }
-"~/bin" = { mode = "symlink" }
 
