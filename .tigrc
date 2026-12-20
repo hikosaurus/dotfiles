@@ -1,7 +1,7 @@
 # generic
 # ================================
 bind generic U ?git pull
-bind generic P ?git push -u %(remote) %(repo:head)
+bind generic P ?git push -u origin %(repo:head)
 
 # vim like 
 # --------------------------------
@@ -36,7 +36,7 @@ bind refs b ?git checkout -b %(prompt) %(branch)
 
 # status-view
 # ================================
-bind status r ?git reset --head HEAD
+bind status r ?git reset --hard HEAD
 bind status A ?git commit --amend
 
 # pager
