@@ -2,6 +2,8 @@ export LANG=ja_JP.UTF-8
 
 export XDG_CONFIG_HOME="$HOME/.config"
 
+alias refresh=". ~/.config/zsh/.zshrc"
+
 # ================================ 
 # Zsh Plugins 
 # ================================ 
@@ -10,9 +12,8 @@ export XDG_CONFIG_HOME="$HOME/.config"
 # - Zsh Plugin Manager
 if [ -e ~/.zplug ]; then
   export ZPLUG_HOME=~/.zplug
-else
-  # installed by brew 
-  export ZPLUG_HOME=/usr/local/opt/zplug
+elif [ -e /opt/homebrew/opt/zplug ]; then
+  export ZPLUG_HOME=/opt/homebrew/opt/zplug # installed by brew
 fi
 if [[ ! -f ${ZPLUG_HOME}/init.zsh ]]; then
   echo "NOT INSTALLED: zplug/zplug (https://github.com/zplug/zplug)"
@@ -91,7 +92,9 @@ fi
 # ================================ 
 
 # zsh-autosuggestions
-source /usr/local/share/zsh-autosuggestions/zsh-autosuggestions.zsh
+[[ -f $(brew --prefix)/share/zsh-autosuggestions/zsh-autosuggestions.zsh ]] && {
+  source $(brew --prefix)/share/zsh-autosuggestions/zsh-autosuggestions.zsh
+}
 
 # ================================ 
 # Completion
@@ -122,7 +125,8 @@ zstyle ':completion:*:kill:*' command 'ps -u $USER -o pid,%cpu,tty,cputime,cmd'
 
 zstyle ":completion:*:commands" rehash 1
 
-# Keep 1000 lines of history within the shell and save it to ~/.zsh_history:
+# History
+setopt share_history
 HISTSIZE=1000
 SAVEHIST=1000
 HISTFILE=~/.zsh_history
@@ -252,38 +256,152 @@ RPROMPT='$(print-rprompt)'
 
 # ================================ 
 # Zsh Hook Functions
+# https://zsh.sourceforge.io/Doc/Release/Functions.html#Hook-Functions
 # ================================ 
+
+autoload -Uz add-zsh-hook
+
+add-zsh-hook preexec _zshhook_preexec
+add-zsh-hook precmd  _zshhook_precmd
 
 chpwd() {
   # iTerm2 tab name
-  echo -ne "\033]0;$(pwd | rev | awk -F \/ '{print "/"$1"/"$2}'| rev)\007"
+  #echo -ne "\033]0;$(pwd | rev | awk -F \/ '{print "/"$1"/"$2}'| rev)\007"
+
+  local gitproj="$(git rev-parse --show-toplevel 2>/dev/null | xargs -I {} basename {})"
+  local tname=""
+  if [ -n "$gitproj" ]; then
+    tname="$gitproj"
+  else
+    tname="${PWD##*/}" 
+  fi
+  echo -ne "\033]1;$tname\007"
+}
+
+_zshhook_preexec() {
+  local cmd="$(echo $2 | awk '{print $1}')"
+  local ignore_cmds=(vim nvim git tig)
+  if (( ${ignore_cmds[(I)$cmd]} )); then
+    :
+  else
+    EXEC_START_TIME=$(date +%s)
+  fi
+}
+
+_zshhook_precmd() {
+  if [ -n "$EXEC_START_TIME" ]; then
+    local startTime=$EXEC_START_TIME
+    local endTime=$(date +%s)
+    local delta=$(( $endTime - startTime ))
+    if (( $delta > 3 )); then
+      [[ "$OS_NAME" == MacOS ]] && {
+        find "$HOME/Music/Sounds/" -name '*.mp3' | shuf -n1 | xargs -I{} afplay {}
+      }
+    fi
+
+    unset EXEC_START_TIME
+  fi
 }
 
 # ================================ 
-# Zsh Widgets 
+# Alias
 # ================================ 
 
-function ghqlist () {
-	local selected_dir=$(ghq list -p | fzf --query "$LBUFFER")
-	if [ -n "$selected_dir" ]; then
-		BUFFER="cd ${selected_dir}"
-		zle accept-line
-	fi
+alias l='ls --color=auto'
+alias ll='ls -alF --color=auto'
+alias l1='ls -a1 --color=auto'
+
+alias d='cd "./$(ls -d1 */ | fzf)"'
+alias mkcd='mkdir -p "$1" && cd "$1"'
+
+alias h='history'
+
+alias grep="grep --color=auto"
+
+alias t='tmux'
+alias v='nvim'
+
+# ghq
+alias ghqq='{ p=$(ghq list | fzf | xargs -I_ echo "$(ghq root)/_"); [[ -n "$p" ]] && cd $p && pwd; }'
+
+alias yt-mp4='yt-dlp -f "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best"' 
+alias yt-mp3='yt-dlp -x --audio-format mp3'
+
+# For MacOS
+[[ "$OS_NAME" == MacOS ]] && {
+  if type brew >/dev/null; then
+    # GNU tools
+    brew list coreutils >/dev/null 2>&1 && {
+      PATH="$(brew --prefix coreutils)/libexec/gnubin:${PATH}"
+      MANPATH="$(brew --prefix coreutils)/libexec/gnuman:${MANPATH}"
+    }
+    brew list grep >/dev/null 2>&1 && {
+      PATH="$(brew --prefix grep)/libexec/gnubin:$PATH"
+      MANPATH="$(brew --prefix grep)/libexec/gnuman:$MANPATH"
+    }
+  fi
+
+  alias lsusb='system_profiler SPUSBDataType'
+
+  alias p='pbpaste'
 }
-zle -N ghqlist
-bindkey '^]' ghqlist
+
+# For Windows
+[[ $OS_NAME == Windows ]] && {
+  alias m="mintty.exe --daemon"
+  alias s=cygstart
+
+  alias desktop="cd $(cygpath --desktop); pwd"
+  alias home="cd $(cygpath --home)/$USER; pwd"
+  
+  # kill windows process
+  # ("ps -W" lists windows processes.)
+  alias wkill='taskkill /F /pid $@'
+  
+  # sudo
+  if [[ -n "$PS1" ]]; then
+      cygsudo() {
+          local executable=$(which "${1:-cmd}")
+          shift
+          /usr/bin/cygstart --action=runas "$executable" "$@"
+      }
+  
+      if [[ -x "/usr/bin/cygstart" ]]; then
+          alias sudo=cygsudo
+      fi
+  fi
+}  
 
 # ================================ 
 # User Command
 # ================================ 
 
-export PATH=$PATH:~/bin
+export PATH=:"~/bin:$PATH"
 
 export PAGER=less
 export LESS='-iNMRj.5'
 
-export EDITOR=vim
-export GIT_EDITOR=vim
+export EDITOR=nvim
+export GIT_EDITOR=nvim
+
+function pj {
+  # プロジェクトの取得
+  local p=$(ghq list | fzf | xargs -I_ echo "$(ghq root)/_");
+  
+  if [ -n "$p" ]; then
+    local session_name=$(basename "$p" | tr '.' '_')
+  
+    if ! tmux has-session -t "$session_name" 2>/dev/null; then
+      tmux new-session -d -s "$session_name" -c "$p"  
+      tmux split-window -v -p 50 -c "$p" -t "$session_name"
+      
+      tmux select-pane -t 0  # 左ペイン(0)を選択      
+      tmux send-keys -t "$session_name" "pwd" C-m
+    fi
+  
+    tmux attach-session -t "$session_name"
+  fi
+}
 
 function wanip {
   dig -4 @resolver1.opendns.com myip.opendns.com A +short
@@ -319,89 +437,47 @@ ff() {
 }
 
 # ================================ 
-# Alias
+# tmux
 # ================================ 
 
-alias l='ls --color=auto'
-alias ll='ls -alF --color=auto'
-alias l1='ls -a1 --color=auto'
-
-alias d='cd "./$(ls -d1 */ | fzf)"'
-
-alias h='history'
-
-alias grep="grep --color=auto"
-
-alias t='tmux'
-alias v='nvim'
-
-alias yt-mp4='yt-dlp -f "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best"' 
-alias yt-mp3='yt-dlp -x --audio-format mp3'
-
-# For MacOS
-[[ "$OS_NAME" == MacOS ]] && {
-  # GNU tools
-  if [[ -e "/usr/local/opt/coreutils/libexec/gnubin"  ]]; then
-    PATH="/usr/local/opt/coreutils/libexec/gnubin:${PATH}"
-    MANPATH="/usr/local/opt/coreutils/libexec/gnuman:${MANPATH}"
+if [ -z "$TMUX" ]; then
+  if [[ 0 < $(tmux ls 2>/dev/null | wc -l) ]]; then
+    echo '----------------------------------------------------------------'
+    echo 'tmux sessions:'
+    tmux ls
+    echo '----------------------------------------------------------------'
   fi
-  if [[ -e "/usr/local/opt/grep/libexec/gnubin"  ]]; then
-    PATH="/usr/local/opt/grep/libexec/gnubin:$PATH"
-    MANPATH="/usr/local/opt/grep/libexec/gnuman:$MANPATH"
-  fi
-
-  alias lsusb='system_profiler SPUSBDataType'
-
-  alias p='pbpaste'
-}
-
-# For Windows
-[[ $OS_NAME == Windows ]] && {
-  alias m="mintty.exe --daemon"
-  alias s=cygstart
-
-  alias desktop="cd $(cygpath --desktop); pwd"
-  alias home="cd $(cygpath --home)/$USER; pwd"
-  
-  # kill windows process
-  # ("ps -W" lists windows processes.)
-  alias wkill='taskkill /F /pid $@'
-  
-  # sudo
-  if [[ -n "$PS1" ]]; then
-      cygsudo() {
-          local executable=$(which "${1:-cmd}")
-          shift
-          /usr/bin/cygstart --action=runas "$executable" "$@"
-      }
-  
-      if [[ -x "/usr/bin/cygstart" ]]; then
-          alias sudo=cygsudo
-      fi
-  fi
-}  
+fi
 
 # ================================ 
 # Apps
 # ================================ 
 
+export PATH="$HOME/.local/bin:$PATH"
+
 [ -f ~/.fzf.zsh ] && source ~/.fzf.zsh
 
 # wezterm
 () {
-  export PATH="$PATH:/Applications/WezTerm.app/Contents/MacOS"
+  export PATH="/Applications/WezTerm.app/Contents/MacOS:$PATH"
+}
+
+# mise (https://github.com/jdx/mise)
+() {
+  eval "$(mise activate zsh)"
+  export PATH="$HOME/.local/share/mise/shims:$PATH"
 }
 
 # golang
 () {
   export GOROOT=/usr/local/go
   export GOPATH=$HOME/go
-  export PATH=$PATH:$GOROOT/bin
-  export PATH=$PATH:$GOPATH/bin
+  export PATH=$GOROOT/bin:$PATH
+  export PATH=$GOPATH/bin:$PATH
   
   ## syndbg/goenv
   export GOENV_ROOT="$HOME/go/src/github.com/syndbg/goenv"
-  export PATH="$PATH:$GOENV_ROOT/bin"
+  export PATH="$GOENV_ROOT/bin:$PATH"
   [[ -d "$GOENV_ROOT" ]] && {
     eval "$(goenv init -)"
   }
@@ -411,7 +487,7 @@ alias yt-mp3='yt-dlp -x --audio-format mp3'
 () {
   # pyenv/pyenv
   export PYENV_ROOT="$HOME/go/github.com/pyenv/pyenv"
-  export PATH="$PATH:$PYENV_ROOT/bin"
+  export PATH="$PYENV_ROOT/bin:$PATH"
   [[ -d "$PYENV_ROOT" ]] && {
     eval "$(pyenv init -)"
   }
@@ -421,12 +497,18 @@ alias yt-mp3='yt-dlp -x --audio-format mp3'
 () {
   # rbenv
   if which rbenv >/dev/null; then eval "$(rbenv init -)"; fi
+
+  # 3rd party sources (@3.2.0+)
+  # https://www.ruby-lang.org/en/news/2022/12/25/ruby-3-2-0-released/#no-longer-bundle-3rd-party-sources
+  [[ $OS_NAME == 'MacOS' ]] && {
+    export RUBY_CONFIGURE_OPTS="--with-libyaml-dir=$(brew --prefix libyaml)"
+  }
 }
 
 # Java
 () {
   # jenv (http://www.jenv.be/)
-  export PATH="$PATH:$HOME/.jenv/bin"
+  export PATH="$HOME/.jenv/bin:$PATH"
   [[ -d "$HOME/.jenv/bin" ]] && {
     eval "$(jenv init -)"
   }
@@ -435,16 +517,43 @@ alias yt-mp3='yt-dlp -x --audio-format mp3'
 # Node.js
 () {
   # nodebrew (https://github.com/hokaccha/nodebrew)
-  export PATH="$PATH:$HOME/.nodebrew/current/bin"
+  export PATH="$HOME/.nodebrew/current/bin:$PATH"
 }
 
 # Android
 () {
   [[ $OS_NAME == 'MacOS' ]] && {
-    export PATH="$PATH:$HOME/Library/Android/sdk/platform-tools"
+    export PATH="$HOME/Library/Android/sdk/platform-tools:$PATH"
+    export PATH="$HOME/Library/Android/sdk/emulator:$PATH"
   }
-  
+
+  # Android CLI
+  type android &>/dev/null && {
+    source <(android completion zsh)
+  } 
+
   alias pull-apk="adb shell pm list package -f | fzf | grep -oP '(?<=package:).*\.apk' | xargs -I{} adb pull {}"
+
+  # MobileCli
+  type mobilecli &>/dev/null && {
+    source <(mobilecli completion zsh)
+  }
+}
+
+adb-device-select() {
+  local list=$(adb devices -l | tail -n+2) 
+  local cnt=$(echo "$list" | wc -l)
+  
+  local d
+  if (( cnt == 0 )); then
+    d=""
+  elif (( cnt == 1 )); then
+    d="$(echo $list)"
+  else
+    d="$(echo $list | fzf )"
+  fi
+
+  echo $d | grep -oP '^[^ \t]+'
 }
 
 adbtcp() {
@@ -471,8 +580,12 @@ adbshot() {
 
 # Flutter
 () {
-  export PATH="$PATH:$HOME/fvm/default/bin"
-  export PATH="$PATH:$HOME/.pub-cache/bin"
+  # fvm
+  export PATH="$HOME/fvm/bin:$PATH"
+  export PATH="$HOME/fvm/default/bin:$PATH"
+
+  # flutter global tools
+  export PATH="$HOME/.pub-cache/bin:$PATH"
 
   # Dart completion
   [[ -f $HOME/.dart-cli-completion/zsh-config.zsh ]] && . $HOME/.dart-cli-completion/zsh-config.zsh || true
@@ -481,5 +594,24 @@ adbshot() {
 # .Net
 () {
   export DOTNET_ROOT="/usr/local/opt/dotnet/libexec"
+}
+
+# ================================ 
+# Services
+# ================================ 
+
+# cloudflare
+(){
+  export PATH="$HOME/.bun/bin:$PATH"
+}
+
+# gcloud
+(){
+  [[ $OS_NAME == MacOS ]] && {
+    local p=/opt/homebrew/share/google-cloud-sdk/bin
+    [[ -d $p ]] && {
+      export PATH=$p:"$PATH"
+    }
+  }
 }
 
