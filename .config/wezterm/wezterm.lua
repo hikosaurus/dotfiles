@@ -11,8 +11,19 @@ end
 
 config.color_scheme = 'nightfox'
 
-config.font = wezterm.font("RobotoMono Nerd Font", {weight="Regular", stretch="Normal", style="Normal"})
+-- config.font = wezterm.font_with_fallback {
+--   { 
+--     family = "RobotoMono Nerd Font", 
+--     weight="Regular", 
+--     stretch="Normal", 
+--     style="Normal",
+--   },
+--   { family = 'JetBrains Mono', weight = 'Medium' },
+-- }
 config.font_size = 12
+
+config.window_background_opacity = 0.8
+
 
 config.mouse_bindings = {
   -- Ctrl-click will open the link under the mouse cursor
