@@ -2,11 +2,19 @@
 description: "実機にインストール"
 ---
 
-1. 次のスクリプトを実行する
+1. 指定ブランチの最新をチェックアウト (Optional)
+   - `$ARGUMENTS` の値がある場合、値に応じてリポジトリの状態を更新する
+     - 値なし => がなければ、現在の状態のまま続行する.
+     - `latest` => developブランチにチェックアウトして、最新の状態をpullする.
+     - `{ブランチ名}` => ワークツリーを作成し当該ブランチをチェックアウトする.
+       - 当該ブランチ用のワークツリーが既に存在していれば、それを使うこと.
+       - 本処理でワークツリーを作成した場合は、すべての処理が終了したときに削除すること.
+
+2. 次のスクリプトを実行する.
    ```
    ( 
      eval "$(mise env | grep OPT_)"
-     ${CLAUDE_SKILL_DIR}/.claude/scripts/install_myphone.sh
+     ${CLAUDE_SKILL_DIR}/scripts/install_myphone.sh
    )
    ```
 

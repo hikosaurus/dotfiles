@@ -2,6 +2,11 @@
 
 set -euo pipefail
 
+# Environment Variables:
+# - OPT_DEV_FLAVOR : dev, prod, ...
+# - OPT_DEV_TARGET : android, ios, ...
+# - OPT_DEV_ANDROID_PKG  
+
 find_device() {
   device_list=$(
     flutter devices --machine |
