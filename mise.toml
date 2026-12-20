@@ -27,6 +27,7 @@ dotfiles.default_mode = "symlink"
 "~/.config/nvim" = { mode = "symlink" }
 "~/.config/ghostty" = { mode = "symlink" }
 "~/.config/wezterm" = { mode = "symlink" }
+"~/.config/mise" = { mode = "symlink" }
 "~/.claude/CLAUDE.md" = { mode = "symlink" }
 "~/.claude/settings.json" = { mode = "symlink" }
 "~/.claude/scripts" = { mode = "symlink" }
