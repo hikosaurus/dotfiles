@@ -1,5 +1,5 @@
 [settings]
-dotfiles.root = "~/dev/repo/github.com/kazuhikoh/dotfiles"
+dotfiles.root = "~/dev/repo/github.com/hikosaurus/dotfiles"
 dotfiles.default_mode = "symlink"
 
 [bootstrap.packages]
