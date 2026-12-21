@@ -9,7 +9,7 @@ allowed-tools: Bash(${CLAUDE_SKILL_DIR}/scripts/emu.sh *)
 
 - Android: `EMU_ANDROID_AVD` (未指定なら `emulator -list-avds` の先頭) の AVD。起動中ならそれを使い、なければ起動する
 - iOS: `EMU_IOS_DEVICE` (未指定なら起動中の iPhone、なければ最新ランタイムの最新 `iPhone NN`)
-- 使用権は `<プロジェクトルート>/.emu/<platform>.lease` に保存される (プロジェクトルート = メインの worktree。`/.emu/` は `.git/info/exclude` に自動追加される)
+- 使用権は `~/.emu/<platform>.lease` に保存され、PC 全体で管理される (別のプロジェクトの worktree とも順番に使う)
 - 持ち主の worktree が削除されていれば、使用権は自動で解放される
 - 使用権を取れなかったときは、解放し忘れでないか確認する。最後に使われてから 5 分 (`EMU_STALE_SECONDS`) 以上経ち、持ち主の worktree でデバイスを使うプロセス (`flutter run` 等) もなければ、解放し忘れとみなして解放し、取得をリトライする (スクリプトが自動で行う)
 
@@ -52,7 +52,7 @@ allowed-tools: Bash(${CLAUDE_SKILL_DIR}/scripts/emu.sh *)
 | `EMU_WAIT_TIMEOUT` | 待機の上限秒数 (default: 3600, `0` で無制限) |
 | `EMU_STALE_SECONDS` | この秒数使われていない使用権を、解放し忘れとみなして解放する (default: 300, `0` で無効) |
 | `EMU_HEADLESS` | `1` でウィンドウを表示しない |
-| `EMU_STATE_DIR` | 状態保存先 (default: `<プロジェクトルート>/.emu`) |
+| `EMU_STATE_DIR` | 状態保存先 (default: `~/.emu`) |
 
 ## トラブル時
 

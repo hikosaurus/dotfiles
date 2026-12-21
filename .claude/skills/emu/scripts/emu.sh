@@ -20,8 +20,8 @@
 #   EMU_STALE_SECONDS    使用権が最後に使われてからこの秒数を過ぎ、デバイスを使うプロセスも
 #                        なければ、解放し忘れとみなして解放する (default: 300, 0 で無効)
 #   EMU_HEADLESS         1 ならウィンドウを表示しない
-#   EMU_STATE_DIR        状態保存先 (default: <プロジェクトルート>/.emu)
-#                        プロジェクトルート = メインの worktree (全 worktree で共有される場所)
+#   EMU_STATE_DIR        状態保存先 (default: ~/.emu)
+#                        PC 全体で共有し、プロジェクトをまたいで 1 台ずつ使う
 #
 # 使用権の情報は $EMU_STATE_DIR/<platform>.lease に保存する。
 # 使用権を持つ worktree が削除されていれば、その使用権は自動で解放される。
@@ -32,21 +32,7 @@ set -euo pipefail
 die() { echo "⚠️ E: $*" >&2; exit 1; }
 log() { echo "$*" >&2; }
 
-# 全 worktree で共有されるよう、メインの worktree (= git common dir の親) をプロジェクトルートとする
-default_state_dir() {
-  local common root exclude
-  common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) ||
-    die "git リポジトリの中で実行するか、EMU_STATE_DIR を指定してください"
-  root=$(dirname "$common")
-  exclude="$common/info/exclude"
-  if ! grep -qx '/.emu/' "$exclude" 2>/dev/null; then
-    mkdir -p "$(dirname "$exclude")"
-    echo '/.emu/' >>"$exclude"
-  fi
-  echo "$root/.emu"
-}
-
-STATE_DIR="${EMU_STATE_DIR:-$(default_state_dir)}"
+STATE_DIR="${EMU_STATE_DIR:-$HOME/.emu}"
 LOCK_DIR="$STATE_DIR/.lock"
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
 PORT_MIN=5554
