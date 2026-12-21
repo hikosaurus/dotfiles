@@ -11,6 +11,7 @@ allowed-tools: Bash(${CLAUDE_SKILL_DIR}/scripts/emu.sh *)
 - iOS: `EMU_IOS_DEVICE` (未指定なら起動中の iPhone、なければ最新ランタイムの最新 `iPhone NN`)
 - 使用権は `<プロジェクトルート>/.emu/<platform>.lease` に保存される (プロジェクトルート = メインの worktree。`/.emu/` は `.git/info/exclude` に自動追加される)
 - 持ち主の worktree が削除されていれば、使用権は自動で解放される
+- 使用権を取れなかったときは、解放し忘れでないか確認する。最後に使われてから 5 分 (`EMU_STALE_SECONDS`) 以上経ち、持ち主の worktree でデバイスを使うプロセス (`flutter run` 等) もなければ、解放し忘れとみなして解放し、取得をリトライする (スクリプトが自動で行う)
 
 ## 手順
 
@@ -32,7 +33,9 @@ allowed-tools: Bash(${CLAUDE_SKILL_DIR}/scripts/emu.sh *)
    - flutter コマンドは必ず `-d <デバイスID>` を付ける (例: `flutter run -d emulator-5554`)
    - adb は必ず `-s <デバイスID>` を付ける
    - `xcrun simctl` は `booted` ではなく UDID を指定する
-   - デバイスIDを忘れたら `emu.sh id <android|ios>` で再取得する (使用権がなければ exit 1 → 手順 2 からやり直す)
+   - デバイスを操作する前 (flutter / adb / simctl の実行前) に、毎回 `emu.sh id <android|ios>` で使用権を確認し、出力されたデバイスIDを使う
+     - 最後に使った時刻が更新され、解放し忘れとみなされるのを防ぐ
+     - 使用権がなければ exit 1 → 手順 2 からやり直す (5 分使わずにいて、他の worktree に解放された場合など)
    - 使用権がないときはデバイスを操作しない。デバイスの停止・再起動 (`adb kill-server`、`xcrun simctl shutdown all` 等) もしない
 
 4. デバイスでの動作確認が終わったら、すぐに `emu.sh release <android|ios>` で使用権を解放する
@@ -47,6 +50,7 @@ allowed-tools: Bash(${CLAUDE_SKILL_DIR}/scripts/emu.sh *)
 | `EMU_ANDROID_AVD` | 使用する AVD 名 (default: `emulator -list-avds` の先頭) |
 | `EMU_IOS_DEVICE` | 使用する Simulator の UDID or 名前 (default: 起動中の iPhone → 最新の `iPhone NN`) |
 | `EMU_WAIT_TIMEOUT` | 待機の上限秒数 (default: 3600, `0` で無制限) |
+| `EMU_STALE_SECONDS` | この秒数使われていない使用権を、解放し忘れとみなして解放する (default: 300, `0` で無効) |
 | `EMU_HEADLESS` | `1` でウィンドウを表示しない |
 | `EMU_STATE_DIR` | 状態保存先 (default: `<プロジェクトルート>/.emu`) |
 
