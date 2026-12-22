@@ -394,18 +394,25 @@ function pj {
   # Rex 上では tmux を使わず、Rex のタブ・ペインで開く
   if [ -n "$REX_BLOCK" ] && type rex >/dev/null 2>&1; then
     _pj_rex "$p" "$session_name"
-    return
+  else
+    _pj_tmux "$p" "$session_name"
+  fi
+}
+
+# _pj_tmux <dir> <name>
+# tmux の <name> セッション (上下 2 分割) にアタッチする. なければ作成する
+function _pj_tmux {
+  local p="$1" name="$2"
+
+  if ! tmux has-session -t "$name" 2>/dev/null; then
+    tmux new-session -d -s "$name" -c "$p"
+    tmux split-window -v -p 50 -c "$p" -t "$name"
+
+    tmux select-pane -t 0  # 上ペイン(0)を選択
+    tmux send-keys -t "$name" "pwd" C-m
   fi
 
-  if ! tmux has-session -t "$session_name" 2>/dev/null; then
-    tmux new-session -d -s "$session_name" -c "$p"  
-    tmux split-window -v -p 50 -c "$p" -t "$session_name"
-    
-    tmux select-pane -t 0  # 左ペイン(0)を選択      
-    tmux send-keys -t "$session_name" "pwd" C-m
-  fi
-
-  tmux attach-session -t "$session_name"
+  tmux attach-session -t "$name"
 }
 
 # _pj_rex <dir> <name>
