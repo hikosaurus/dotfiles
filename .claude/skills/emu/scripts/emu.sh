@@ -17,33 +17,22 @@
 #   EMU_IOS_DEVICE       使用する Simulator の UDID or 名前
 #                        (default: 起動中の iPhone → 最新ランタイムの最新 "iPhone NN")
 #   EMU_WAIT_TIMEOUT     待機の上限秒数 (default: 3600, 0 で無制限)
+#   EMU_STALE_SECONDS    使用権が最後に使われてからこの秒数を過ぎ、デバイスを使うプロセスも
+#                        なければ、解放し忘れとみなして解放する (default: 300, 0 で無効)
 #   EMU_HEADLESS         1 ならウィンドウを表示しない
-#   EMU_STATE_DIR        状態保存先 (default: <プロジェクトルート>/.emu)
-#                        プロジェクトルート = メインの worktree (全 worktree で共有される場所)
+#   EMU_STATE_DIR        状態保存先 (default: ~/.emu)
+#                        PC 全体で共有し、プロジェクトをまたいで 1 台ずつ使う
 #
 # 使用権の情報は $EMU_STATE_DIR/<platform>.lease に保存する。
 # 使用権を持つ worktree が削除されていれば、その使用権は自動で解放される。
+# 使用権の「最後に使った時刻」は、持ち主の worktree で acquire / id を実行するたびに更新される。
 
 set -euo pipefail
 
 die() { echo "⚠️ E: $*" >&2; exit 1; }
 log() { echo "$*" >&2; }
 
-# 全 worktree で共有されるよう、メインの worktree (= git common dir の親) をプロジェクトルートとする
-default_state_dir() {
-  local common root exclude
-  common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) ||
-    die "git リポジトリの中で実行するか、EMU_STATE_DIR を指定してください"
-  root=$(dirname "$common")
-  exclude="$common/info/exclude"
-  if ! grep -qx '/.emu/' "$exclude" 2>/dev/null; then
-    mkdir -p "$(dirname "$exclude")"
-    echo '/.emu/' >>"$exclude"
-  fi
-  echo "$root/.emu"
-}
-
-STATE_DIR="${EMU_STATE_DIR:-$(default_state_dir)}"
+STATE_DIR="${EMU_STATE_DIR:-$HOME/.emu}"
 LOCK_DIR="$STATE_DIR/.lock"
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
 PORT_MIN=5554
@@ -97,15 +86,67 @@ lease_holder() {
   echo "$holder"
 }
 
-lease_set() { # <platform> <path> <device>
-  local f
+lease_set() { # <platform> <path> <device> [pid]
+  local f since
   f=$(lease_file "$1")
+  since=$(lease_get "$1" since)
+  [ "$(lease_get "$1" path)" = "$2" ] && [ -n "$since" ] || since=$(date +%s)
   {
     echo "path=$2"
     echo "device=$3"
-    echo "since=$(date +%s)"
+    echo "since=$since"
+    echo "used=$(date +%s)"
+    echo "pid=${4:-}"   # デバイスを用意中の emu.sh (用意が終われば空)
   } >"$f.tmp"
   mv "$f.tmp" "$f"
+}
+
+# 最後に使った時刻を更新する
+lease_touch() { # <platform>
+  lease_set "$1" "$(lease_get "$1" path)" "$(lease_get "$1" device)" "$(lease_get "$1" pid)"
+}
+
+lease_used() { # <platform>
+  local used
+  used=$(lease_get "$1" used)
+  echo "${used:-$(lease_get "$1" since)}"
+}
+
+# worktree 内で、デバイスを使うプロセス (flutter run / drive / test、xcodebuild test など) を返す
+device_processes() { # <worktree>
+  local pid cmd cwd
+  ps -axo pid=,command= 2>/dev/null |
+    grep -E 'flutter_tools\.snapshot (run|drive|test|attach|install|screenshot|logs)( |$)|xcodebuild .*test|maestro|patrol ' |
+    grep -v grep |
+    while read -r pid cmd; do
+      cwd=$(lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')
+      case "$cwd/" in "$1"/*) echo "$pid ${cmd:0:80}" ;; esac
+    done
+}
+
+# 解放し忘れの使用権なら解放して成功を返す (ロック中に呼ぶこと)
+lease_release_stale() { # <platform>
+  local stale="${EMU_STALE_SECONDS:-300}" holder used idle pid procs
+  [ "$stale" != 0 ] || return 1
+  holder=$(lease_get "$1" path)
+  [ -n "$holder" ] || return 1
+  used=$(lease_used "$1")
+  [ -n "$used" ] || return 1
+  idle=$(($(date +%s) - used))
+  [ "$idle" -ge "$stale" ] || return 1
+  pid=$(lease_get "$1" pid)
+  if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+    return 1 # デバイスを起動中
+  fi
+  procs=$(device_processes "$holder")
+  if [ -n "$procs" ]; then
+    log "ℹ️ $1 の使用権は $((idle / 60)) 分使われていませんが、デバイスを使うプロセスがあるため解放しません ($holder)"
+    log "$procs"
+    return 1
+  fi
+  rm -f "$(lease_file "$1")"
+  log "🧹 $((idle / 60)) 分使われていない使用権を、解放し忘れとみなして解放しました: $holder"
+  return 0
 }
 
 fmt_since() {
@@ -293,9 +334,13 @@ cmd_acquire() {
     holder=$(lease_holder "$platform")
     if [ -z "$holder" ] || [ "$holder" = "$me" ]; then
       # 起動中に他から取られないよう、先に使用権を確保してからデバイスを用意する
-      [ -z "$holder" ] && lease_set "$platform" "$me" ""
+      lease_set "$platform" "$me" "$(lease_get "$platform" device)" "$$"
       unlock
       break
+    fi
+    if lease_release_stale "$platform"; then
+      unlock
+      continue # 取得をリトライ
     fi
     unlock
 
@@ -304,7 +349,7 @@ cmd_acquire() {
       exit 3
     fi
     if [ "$holder" != "$last" ]; then
-      log "⏳ $platform は使用中です。解放を待っています... ($holder, $(fmt_since "$(lease_get "$platform" since)")〜)"
+      log "⏳ $platform は使用中です。解放を待っています... ($holder, $(fmt_since "$(lease_get "$platform" since)")〜, 最終使用 $(fmt_since "$(lease_used "$platform")"))"
       last=$holder
     fi
     if [ "$timeout" != 0 ] && [ $(($(date +%s) - start)) -ge "$timeout" ]; then
@@ -332,6 +377,9 @@ cmd_id() {
   [ "$(lease_holder "$platform")" = "$me" ] || return 1
   device=$(lease_get "$platform" device)
   [ -n "$device" ] && "${platform}_alive" "$device" || return 1
+  lock
+  [ "$(lease_get "$platform" path)" = "$me" ] && lease_touch "$platform"
+  unlock
   echo "$device"
 }
 
@@ -370,12 +418,12 @@ cmd_status() {
     else
       mark=""
       [ "$holder" = "$cur" ] && mark=" (この worktree)"
-      echo "$platform: $(lease_get "$platform" device) 使用中 - $holder$mark, $(fmt_since "$(lease_get "$platform" since)")〜"
+      echo "$platform: $(lease_get "$platform" device) 使用中 - $holder$mark, $(fmt_since "$(lease_get "$platform" since)")〜, 最終使用 $(fmt_since "$(lease_used "$platform")")"
     fi
   done
 }
 
-usage() { sed -n '3,23p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 1; }
+usage() { sed -n '3,25p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 1; }
 
 # ---------------------------------------------------------------- main
 
