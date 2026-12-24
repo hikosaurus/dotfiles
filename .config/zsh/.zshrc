@@ -387,21 +387,50 @@ export GIT_EDITOR=nvim
 function pj {
   # プロジェクトの取得
   local p=$(ghq list | fzf | xargs -I_ echo "$(ghq root)/_");
-  
-  if [ -n "$p" ]; then
-    local session_name=$(basename "$p" | tr '.' '_')
-    local t="=$session_name"  # -t は前方一致するため完全一致を指定 (decosuke → decosuke-config の誤爆防止)
-  
-    if ! tmux has-session -t "$t" 2>/dev/null; then
-      tmux new-session -d -s "$session_name" -c "$p"  
-      tmux split-window -v -p 50 -c "$p" -t "$t:"
-      
-      tmux select-pane -t "$t:.0"  # 左ペイン(0)を選択      
-      tmux send-keys -t "$t:.0" "pwd" C-m
-    fi
-  
-    tmux attach-session -t "$t"
+  [ -n "$p" ] || return
+
+  local session_name=$(basename "$p" | tr '.' '_')
+
+  # Rex 上では tmux を使わず、Rex のタブ・ペインで開く
+  if [ -n "$REX_BLOCK" ] && type rex >/dev/null 2>&1; then
+    _pj_rex "$p" "$session_name"
+  else
+    _pj_tmux "$p" "$session_name"
   fi
+}
+
+# _pj_tmux <dir> <name>
+# tmux の <name> セッション (上下 2 分割) にアタッチする. なければ作成する
+function _pj_tmux {
+  local p="$1" name="$2"
+  local t="=$name"  # -t は前方一致するため完全一致を指定 (decosuke → decosuke-config の誤爆防止)
+
+  if ! tmux has-session -t "$t" 2>/dev/null; then
+    tmux new-session -d -s "$name" -c "$p"
+    tmux split-window -v -p 50 -c "$p" -t "$t:"
+
+    tmux select-pane -t "$t:.0"  # 上ペイン(0)を選択
+    tmux send-keys -t "$t:.0" "pwd" C-m
+  fi
+
+  tmux attach-session -t "$t"
+}
+
+# _pj_rex <dir> <name>
+# 現在の Rex セッションに <name> のタブ (上下 2 分割) を開く. 既にあればそのタブに移動する
+function _pj_rex {
+  local p="$1" name="$2" window created block
+
+  window=$(rex window ls --json | jq -r --arg n "$name" 'first(.windows[] | select(.label == $n) | .window_id) // empty') || return
+  if [ -n "$window" ]; then
+    rex window focus "$window"
+    return
+  fi
+
+  created=$(rex window new "$name" -c "$p" --json) || return
+  block=$(jq -r '.block_ids[0]' <<<"$created")
+  rex split -b "$block" --split=below --ratio 50 -c "$p" --focus=false >/dev/null || return
+  rex send -b "$block" 'pwd' && rex send-key -b "$block" enter
 }
 
 function wanip {
