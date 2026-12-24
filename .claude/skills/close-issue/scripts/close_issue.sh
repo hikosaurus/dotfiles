@@ -17,7 +17,7 @@
 #
 # git config:
 #   close-issue.check   コンフリクト解消後、push 前に worktree で実行する検証コマンド
-#                       (未設定の場合は PR の CI に検証を任せる. CI もなければ自動解消しない)
+#                       (未設定の場合は PR の CI に検証を任せる. CI もなければ検証せずに push する)
 #
 # 確認プロンプトは一切出さない. 条件を満たさない Issue はスキップし、残りの処理を続ける.
 
@@ -189,11 +189,7 @@ merge_pr() {
   read_checks "$pr" || { skip next "PR #$pr の CI 状態を取得できません: $ERR"; return 1; }
 
   if [ "$mergeable" = CONFLICTING ]; then
-    if [ "$CHECKS" = none ] && ! git config close-issue.check >/dev/null; then
-      skip human "PR #$pr がコンフリクトしています. 解消結果を検証する手段 (CI / \`git config close-issue.check\`) がないため、自動解消しません."
-    else
-      skip conflict "PR #$pr"
-    fi
+    skip conflict "PR #$pr"
     return 1
   fi
   case $CHECKS in
@@ -431,7 +427,7 @@ cmd_conflict_start() {
 
 cmd_conflict_finish() {
   [ $# -eq 2 ] && [ -n "$2" ] || usage "conflict-finish <PR番号> <解消方針>"
-  local summary=$2 files f check created oid
+  local summary=$2 files f check created oid verify
   load_pr "$1"
   require_started
   git -C "$WT" rev-parse -q --verify MERGE_HEAD >/dev/null || die "マージ中ではありません: $WT"
@@ -452,9 +448,12 @@ cmd_conflict_finish() {
       tail -n 60 "$TMP/check" >&2
       die "検証に失敗しました. push していません"
     fi
+    verify="検証: \`$check\` が成功"
+  elif read_checks "$PR" && [ "$CHECKS" != none ]; then
+    verify="検証: PR の CI (マージは CI の成功後)"
   else
-    read_checks "$PR" && [ "$CHECKS" != none ] ||
-      die "検証手段 (CI / git config close-issue.check) を確認できません. push していません"
+    verify="⚠️ 検証なし (CI も \`git config close-issue.check\` もないため、ビルド・テストをせずに push しました)"
+    log "$verify"
   fi
   if ! try git -C "$WT" commit -q -m "🔀 merge $PR_BASE into $PR_HEAD"; then
     die "commit に失敗: $ERR"
@@ -474,7 +473,9 @@ cmd_conflict_finish() {
 
 $files
 
-$summary" || log "⚠️ PR #$PR へのコメントに失敗: $ERR"
+$summary
+
+$verify" || log "⚠️ PR #$PR へのコメントに失敗: $ERR"
   echo "skipped  #$ISSUE  [次回の実行で進む] PR #$PR のコンフリクトを解消して push しました"
 }
 
