@@ -38,6 +38,7 @@ Project のステータスが `Reviewed` の Issue を対象に、その Issue �
    - `run` の結果と、手順 2 の各 PR の最終結果を Issue ごとに一覧で出力する.
      - `closed`: マージした PR と close した Issue
      - `skipped`: スキップした理由 (人の判断が必要 / 次回の実行で進む のどちらかを明記)
+   - 人の判断が必要でスキップした Issue は、スクリプトが Project のステータスを `In Review` に戻している (次回の実行で進むものは `Reviewed` のまま).
    - `⚠️` の出力があれば、あわせて報告する.
 
 設定 (任意)

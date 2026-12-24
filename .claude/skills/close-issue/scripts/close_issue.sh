@@ -13,6 +13,9 @@
 #   close_issue.sh conflict-abort <PR番号> <理由>
 #                       解消を中止して元に戻し、Issue に理由をコメント
 #
+# 人の判断が必要でスキップした Issue は、Project のステータスを Reviewed から In Review に戻す.
+# (次回の実行で進むもの (CI 実行中など) は Reviewed のままにする)
+#
 # Exit code: 0=完了 (スキップを含む) / 1=失敗 / 2=引数不正
 #
 # git config:
@@ -27,6 +30,7 @@ export GH_PROMPT_DISABLED=1 GH_PAGER=cat GIT_TERMINAL_PROMPT=0 GIT_EDITOR=true G
 exec </dev/null
 
 TARGET_STATUS="Reviewed"
+RETURN_STATUS="In Review"   # 人の判断が必要でスキップした Issue を戻すステータス
 UNKNOWN_RETRY=5      # mergeable=UNKNOWN の再取得回数
 UNKNOWN_INTERVAL=${CLOSE_ISSUE_INTERVAL:-3}
 
@@ -83,6 +87,35 @@ comment_issue() {
   fi
   try gh issue comment "$issue" -R "$REPO" --body "$body" ||
     log "⚠️ #${issue} へのコメントに失敗: $ERR"
+}
+
+# Project のステータスが Reviewed の項目を In Review に戻す
+return_status() {
+  local issue=$1 items line item project field option
+  try gh api graphql -F owner="${REPO%/*}" -F repo="${REPO#*/}" -F n="$issue" -f query='
+    query($owner:String!,$repo:String!,$n:Int!){repository(owner:$owner,name:$repo){issue(number:$n){
+      projectItems(first:20){nodes{
+        id
+        project{id field(name:"Status"){... on ProjectV2SingleSelectField{id options{id name}}}}
+        fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}}
+      }}}}}' ||
+    { log "⚠️ #${issue} のステータスを取得できません: $ERR"; return 0; }
+  items=$(jq -r --arg from "$TARGET_STATUS" --arg to "$RETURN_STATUS" '
+    .data.repository.issue.projectItems.nodes[]
+    | select(.fieldValueByName.name == $from)
+    | [.id, .project.id, .project.field.id, ((.project.field.options[] | select(.name == $to) | .id) // "")]
+    | @tsv' <<<"$OUT")
+  while IFS=$'\t' read -r item project field option; do
+    [ -z "$item" ] && continue
+    if [ -z "$option" ]; then
+      log "⚠️ #${issue} の Project にステータス「${RETURN_STATUS}」がありません"
+      continue
+    fi
+    try gh api graphql -f item="$item" -f project="$project" -f field="$field" -f option="$option" -f query='
+      mutation($project:ID!,$item:ID!,$field:ID!,$option:String!){updateProjectV2ItemFieldValue(input:{
+        projectId:$project,itemId:$item,fieldId:$field,value:{singleSelectOptionId:$option}}){projectV2Item{id}}}' ||
+      log "⚠️ #${issue} のステータスを「${RETURN_STATUS}」に変更できません: $ERR"
+  done <<<"$items"
 }
 
 comment_skip() {
@@ -303,6 +336,7 @@ cmd_run() {
       conflict) result="${result}conflict #$n  $REASON"$'\n' ;;
       human)
         comment_skip "$n" "$REASON"
+        return_status "$n"
         result="${result}skipped  #$n  [人の判断が必要] $REASON"$'\n' ;;
       *) result="${result}skipped  #$n  [次回の実行で進む] $REASON"$'\n' ;;
     esac
@@ -359,6 +393,7 @@ give_up() {
   comment_skip "$ISSUE" "$head
 
 $1" "$head"
+  return_status "$ISSUE"
   echo "skipped  #$ISSUE  [人の判断が必要] PR #$PR: $1"
 }
 
