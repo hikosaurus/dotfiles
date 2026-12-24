@@ -403,16 +403,17 @@ function pj {
 # tmux の <name> セッション (上下 2 分割) にアタッチする. なければ作成する
 function _pj_tmux {
   local p="$1" name="$2"
+  local t="=$name"  # -t は前方一致するため完全一致を指定 (decosuke → decosuke-config の誤爆防止)
 
-  if ! tmux has-session -t "$name" 2>/dev/null; then
+  if ! tmux has-session -t "$t" 2>/dev/null; then
     tmux new-session -d -s "$name" -c "$p"
-    tmux split-window -v -p 50 -c "$p" -t "$name"
+    tmux split-window -v -p 50 -c "$p" -t "$t:"
 
-    tmux select-pane -t 0  # 上ペイン(0)を選択
-    tmux send-keys -t "$name" "pwd" C-m
+    tmux select-pane -t "$t:.0"  # 上ペイン(0)を選択
+    tmux send-keys -t "$t:.0" "pwd" C-m
   fi
 
-  tmux attach-session -t "$name"
+  tmux attach-session -t "$t"
 }
 
 # _pj_rex <dir> <name>

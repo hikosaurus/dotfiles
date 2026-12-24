@@ -13,11 +13,14 @@
 #   close_issue.sh conflict-abort <PR番号> <理由>
 #                       解消を中止して元に戻し、Issue に理由をコメント
 #
+# 人の判断が必要でスキップした Issue は、Project のステータスを Reviewed から In Review に戻す.
+# (次回の実行で進むもの (CI 実行中など) は Reviewed のままにする)
+#
 # Exit code: 0=完了 (スキップを含む) / 1=失敗 / 2=引数不正
 #
 # git config:
 #   close-issue.check   コンフリクト解消後、push 前に worktree で実行する検証コマンド
-#                       (未設定の場合は PR の CI に検証を任せる. CI もなければ自動解消しない)
+#                       (未設定の場合は PR の CI に検証を任せる. CI もなければ検証せずに push する)
 #
 # 確認プロンプトは一切出さない. 条件を満たさない Issue はスキップし、残りの処理を続ける.
 
@@ -27,6 +30,7 @@ export GH_PROMPT_DISABLED=1 GH_PAGER=cat GIT_TERMINAL_PROMPT=0 GIT_EDITOR=true G
 exec </dev/null
 
 TARGET_STATUS="Reviewed"
+RETURN_STATUS="In Review"   # 人の判断が必要でスキップした Issue を戻すステータス
 UNKNOWN_RETRY=5      # mergeable=UNKNOWN の再取得回数
 UNKNOWN_INTERVAL=${CLOSE_ISSUE_INTERVAL:-3}
 
@@ -83,6 +87,35 @@ comment_issue() {
   fi
   try gh issue comment "$issue" -R "$REPO" --body "$body" ||
     log "⚠️ #${issue} へのコメントに失敗: $ERR"
+}
+
+# Project のステータスが Reviewed の項目を In Review に戻す
+return_status() {
+  local issue=$1 items line item project field option
+  try gh api graphql -F owner="${REPO%/*}" -F repo="${REPO#*/}" -F n="$issue" -f query='
+    query($owner:String!,$repo:String!,$n:Int!){repository(owner:$owner,name:$repo){issue(number:$n){
+      projectItems(first:20){nodes{
+        id
+        project{id field(name:"Status"){... on ProjectV2SingleSelectField{id options{id name}}}}
+        fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}}
+      }}}}}' ||
+    { log "⚠️ #${issue} のステータスを取得できません: $ERR"; return 0; }
+  items=$(jq -r --arg from "$TARGET_STATUS" --arg to "$RETURN_STATUS" '
+    .data.repository.issue.projectItems.nodes[]
+    | select(.fieldValueByName.name == $from)
+    | [.id, .project.id, .project.field.id, ((.project.field.options[] | select(.name == $to) | .id) // "")]
+    | @tsv' <<<"$OUT")
+  while IFS=$'\t' read -r item project field option; do
+    [ -z "$item" ] && continue
+    if [ -z "$option" ]; then
+      log "⚠️ #${issue} の Project にステータス「${RETURN_STATUS}」がありません"
+      continue
+    fi
+    try gh api graphql -f item="$item" -f project="$project" -f field="$field" -f option="$option" -f query='
+      mutation($project:ID!,$item:ID!,$field:ID!,$option:String!){updateProjectV2ItemFieldValue(input:{
+        projectId:$project,itemId:$item,fieldId:$field,value:{singleSelectOptionId:$option}}){projectV2Item{id}}}' ||
+      log "⚠️ #${issue} のステータスを「${RETURN_STATUS}」に変更できません: $ERR"
+  done <<<"$items"
 }
 
 comment_skip() {
@@ -189,11 +222,7 @@ merge_pr() {
   read_checks "$pr" || { skip next "PR #$pr の CI 状態を取得できません: $ERR"; return 1; }
 
   if [ "$mergeable" = CONFLICTING ]; then
-    if [ "$CHECKS" = none ] && ! git config close-issue.check >/dev/null; then
-      skip human "PR #$pr がコンフリクトしています. 解消結果を検証する手段 (CI / \`git config close-issue.check\`) がないため、自動解消しません."
-    else
-      skip conflict "PR #$pr"
-    fi
+    skip conflict "PR #$pr"
     return 1
   fi
   case $CHECKS in
@@ -307,6 +336,7 @@ cmd_run() {
       conflict) result="${result}conflict #$n  $REASON"$'\n' ;;
       human)
         comment_skip "$n" "$REASON"
+        return_status "$n"
         result="${result}skipped  #$n  [人の判断が必要] $REASON"$'\n' ;;
       *) result="${result}skipped  #$n  [次回の実行で進む] $REASON"$'\n' ;;
     esac
@@ -363,6 +393,7 @@ give_up() {
   comment_skip "$ISSUE" "$head
 
 $1" "$head"
+  return_status "$ISSUE"
   echo "skipped  #$ISSUE  [人の判断が必要] PR #$PR: $1"
 }
 
@@ -431,7 +462,7 @@ cmd_conflict_start() {
 
 cmd_conflict_finish() {
   [ $# -eq 2 ] && [ -n "$2" ] || usage "conflict-finish <PR番号> <解消方針>"
-  local summary=$2 files f check created oid
+  local summary=$2 files f check created oid verify
   load_pr "$1"
   require_started
   git -C "$WT" rev-parse -q --verify MERGE_HEAD >/dev/null || die "マージ中ではありません: $WT"
@@ -452,9 +483,12 @@ cmd_conflict_finish() {
       tail -n 60 "$TMP/check" >&2
       die "検証に失敗しました. push していません"
     fi
+    verify="検証: \`$check\` が成功"
+  elif read_checks "$PR" && [ "$CHECKS" != none ]; then
+    verify="検証: PR の CI (マージは CI の成功後)"
   else
-    read_checks "$PR" && [ "$CHECKS" != none ] ||
-      die "検証手段 (CI / git config close-issue.check) を確認できません. push していません"
+    verify="⚠️ 検証なし (CI も \`git config close-issue.check\` もないため、ビルド・テストをせずに push しました)"
+    log "$verify"
   fi
   if ! try git -C "$WT" commit -q -m "🔀 merge $PR_BASE into $PR_HEAD"; then
     die "commit に失敗: $ERR"
@@ -474,7 +508,9 @@ cmd_conflict_finish() {
 
 $files
 
-$summary" || log "⚠️ PR #$PR へのコメントに失敗: $ERR"
+$summary
+
+$verify" || log "⚠️ PR #$PR へのコメントに失敗: $ERR"
   echo "skipped  #$ISSUE  [次回の実行で進む] PR #$PR のコンフリクトを解消して push しました"
 }
 
