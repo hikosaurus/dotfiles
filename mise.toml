@@ -25,6 +25,7 @@ dotfiles.default_mode = "symlink"
 "~/.config/zsh" = { mode = "symlink" }
 "~/.config/tmux" = { mode = "symlink" }
 "~/.config/nvim" = { mode = "symlink" }
+"~/.config/rex" = { mode = "symlink" }
 "~/.config/ghostty" = { mode = "symlink" }
 "~/.config/wezterm" = { mode = "symlink" }
 "~/.config/mise" = { mode = "symlink" }
