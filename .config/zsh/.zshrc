@@ -390,16 +390,17 @@ function pj {
   
   if [ -n "$p" ]; then
     local session_name=$(basename "$p" | tr '.' '_')
+    local t="=$session_name"  # -t は前方一致するため完全一致を指定 (decosuke → decosuke-config の誤爆防止)
   
-    if ! tmux has-session -t "$session_name" 2>/dev/null; then
+    if ! tmux has-session -t "$t" 2>/dev/null; then
       tmux new-session -d -s "$session_name" -c "$p"  
-      tmux split-window -v -p 50 -c "$p" -t "$session_name"
+      tmux split-window -v -p 50 -c "$p" -t "$t:"
       
-      tmux select-pane -t 0  # 左ペイン(0)を選択      
-      tmux send-keys -t "$session_name" "pwd" C-m
+      tmux select-pane -t "$t:.0"  # 左ペイン(0)を選択      
+      tmux send-keys -t "$t:.0" "pwd" C-m
     fi
   
-    tmux attach-session -t "$session_name"
+    tmux attach-session -t "$t"
   fi
 }
 
