@@ -8,7 +8,7 @@
   ```
   cd <dotfiles.root>
   mise trust
-  mise bootstrap dotfiles apply  
+  mise dotfiles apply  
   ```
 
 ## Terminal Keymaps
