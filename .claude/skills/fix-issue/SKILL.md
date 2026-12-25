@@ -11,9 +11,7 @@ GitHub Issue の対応を以下の手順に厳格に従って実行してくだ�
 2. 親Issue の確認
    - 次のコマンドで `ISSUE_NUMBER` の親Issue を取得する (親がなければ空).
      ```
-     gh api graphql -F owner='{owner}' -F repo='{repo}' -F n=${ISSUE_NUMBER} \
-       -f query='query($owner:String!,$repo:String!,$n:Int!){repository(owner:$owner,name:$repo){issue(number:$n){parent{number}}}}' \
-       --jq '.data.repository.issue.parent.number // empty'
+     gh api 'repos/{owner}/{repo}/issues/${ISSUE_NUMBER}' --jq '.parent_issue_url // empty | split("/") | last'
      ```
    - 親Issue がある場合は、子Issue だけでは進めない. 親Issue の番号を新たな `ISSUE_NUMBER` として、親がなくなるまでこの確認を繰り返す (最上位の Issue を対応対象にする).
    - 対応対象を親Issue に切り替えた場合は、「#{指定された番号} は #{親Issue番号} の sub-issue のため、#{親Issue番号} として対応します」とユーザーに伝える.
