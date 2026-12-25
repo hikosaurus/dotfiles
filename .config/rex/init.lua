@@ -34,12 +34,18 @@ rex.bind("ctrl+t>h", "pane.focus", { direction = "left" })
 rex.bind("ctrl+t>l", "pane.focus", { direction = "right" })
 
 -- Resize panes
-rex.bind("ctrl+t>shift+up", "pane.resize", { direction = "up" })
-rex.bind("repeat/shift+up", "pane.resize", { direction = "up" })
-rex.bind("ctrl+t>shift+down", "pane.resize", { direction = "down" })
-rex.bind("repeat/shift+down", "pane.resize", { direction = "down" })
-rex.bind("ctrl+t>shift+right", "pane.resize", { direction = "right" })
-rex.bind("repeat/shift+right", "pane.resize", { direction = "right" })
-rex.bind("ctrl+t>shift+left", "pane.resize", { direction = "left" })
-rex.bind("repeat/shift+left", "pane.resize", { direction = "left" })
+-- prefix 後の 1 回目でリサイズして repeat モードに入る. 以降は shift+矢印の連打でもリサイズが続く (enter / escape で抜ける)
+rex.action{
+  name  = "pane_resize_repeat",
+  title = "Resize Pane and Enter Repeat Mode",
+  args  = { direction = "string" },
+  run   = function(ctx, args)
+    rex.client.queue("pane.resize", { direction = args.direction })
+    rex.client.queue("client.mode.enter", { name = "repeat" })
+  end,
+}
 
+for _, d in ipairs({ "up", "down", "left", "right" }) do
+  rex.bind("ctrl+t>shift+" .. d, "pane_resize_repeat", { direction = d })
+  rex.bind("repeat/shift+" .. d, "pane.resize", { direction = d })
+end
