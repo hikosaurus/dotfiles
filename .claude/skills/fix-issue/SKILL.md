@@ -39,6 +39,10 @@ GitHub Issue の対応を以下の手順に厳格に従って実行してくだ�
 
 5. Issue 情報の取得と実装計画の決定
    - `gh issue view ${ISSUE_NUMBER} --comments` を使用して、Issue のタイトル、説明本文、すべてのコメントを取得・分析.
+   - 本文・コメントに添付画像 (`https://github.com/user-attachments/assets/...` など) があれば、ダウンロードして Read ツールで確認する.
+     - 保存先: `{worktreeパス}/.screenshots/issue-{ISSUE_NUMBER}/` (一時保存. コミットしない)
+     - ダウンロード: `gh api {画像URL} > {保存先}/{連番}.png` (認証が必要なため curl ではなく `gh api` を使う)
+     - 既に保存済みの画像は再ダウンロードしない.
    - 要求仕様を整理し、具体的な実装計画（タスク分解および実行手順）を決定する.
 
 6. 実装
@@ -54,6 +58,7 @@ GitHub Issue の対応を以下の手順に厳格に従って実行してくだ�
    - PRの作成/更新に成功した場合、Issue 本文の「対応まとめ」を更新する (後述の「対応まとめ」参照. スクリーンショットが worktree 内にあるため、worktree の破棄より先に行う)
    - worktree を抜ける: `cd {PROJECT_ROOT}`
    - PRの作成/更新に成功した場合
+     - 添付画像の一時保存先を削除する: `git -C {worktreeパス} clean -fdx -- .screenshots` (未追跡ファイルが残ると worktree を破棄できないため. 対象は `.screenshots` に限定する)
      - worktree を破棄する: `git worktree remove {worktreeパス}`
 
 進捗報告
